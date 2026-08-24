@@ -122,7 +122,7 @@ def eliminar_hurto(id: int):
     return {"message": "Hurto eliminado con exito"}
 
 @app.post("/registro")
-def registrar_usuario(usuario: UsuarioRegistro):
+def registrar_usuario(usuario: UsuarioRegistro, usuario_actual:dict = Depends(obtener_usuario_actual)):
     conn = get_connection()
     cur = conn.cursor() 
 
@@ -142,7 +142,7 @@ def registrar_usuario(usuario: UsuarioRegistro):
         raise HTTPException(status_code=400, detail="Ese nombre de usuario ya existe")
     cur.close()
     conn.close()
-    return {"mensaje": "Usuario registrado", "id": nuevo_id}
+    return {"mensaje": "Usuario registrado", "id": nuevo_id, "Creado_por": usuario_actual["sub"]}
 
 {
   "username": "diego",
