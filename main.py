@@ -1,10 +1,16 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends
+from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from database import crear_tabla, get_connection
-from models import tipodehurto, hurto
+from models import tipodehurto, hurto, UsuarioRegistro, Token
+from auth import hashear_password, verificar_password, crear_token, verificar_token
+from auth import obtener_usuario_actual
+import psycopg
 
 app = FastAPI()
 
 crear_tabla()
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="login")
 
 @app.get("/")
 def inicio():
@@ -12,14 +18,14 @@ def inicio():
 
 
 @app.post("/tipos_hurto")
-def crear_tipo_hurto(tipo: tipodehurto):
+def crear_tipo_hurto(tipo: tipodehurto, usuario_actual:dict = Depends(obtener_usuario_actual)):
     conn = get_connection()
     cur = conn.cursor()
     cur.execute("INSERT INTO tipos_hurto (nombre) VALUES (%s)", (tipo.nombre,))
     conn.commit()
     cur.close()
     conn.close()
-    return {"mensaje": "Tipo de hurto creado correctamente"}
+    return {"mensaje": "Tipo de hurto creado correctamente", "Creado_por": usuario_actual["sub"]}
 
 @app.get("/tipos_hurto")
 def obtener_tipos_hurto():
@@ -52,7 +58,7 @@ def eliminar_tipo_hurto(id: int):
     return {"mensaje": "Tipo de hurto eliminado correctamente"}
 
 @app.post("/hurtos")
-def crear_hurto(hurto_data: hurto):
+def crear_hurto(hurto_data: hurto, usuario_actual:dict = Depends(obtener_usuario_actual)):
     conn = get_connection()
     cur = conn.cursor()
 
@@ -67,7 +73,7 @@ def crear_hurto(hurto_data: hurto):
     conn.commit()
     cur.close()
     conn.close()
-    return {"mensaje": "Hurto creado correctamente"}
+    return {"mensaje": "Hurto creado correctamente",  "Creado_por": usuario_actual["sub"]}
 
 @app.get("/hurtos")
 def obtener_hurtos():
@@ -114,3 +120,49 @@ def eliminar_hurto(id: int):
     if columnas == 0:
          raise HTTPException(status_code=404, detail="Registro de Hurto no encontrado")
     return {"message": "Hurto eliminado con exito"}
+
+@app.post("/registro")
+def registrar_usuario(usuario: UsuarioRegistro):
+    conn = get_connection()
+    cur = conn.cursor() 
+
+    password_hash = hashear_password(usuario.password)
+
+    try:
+        cur.execute(
+            "INSERT INTO usuarios (username, password_hash) VALUES (%s, %s) RETURNING id",
+            (usuario.username, password_hash)
+        )
+        nuevo_id = cur.fetchone() ["id"]
+        conn.commit()
+    except psycopg.errors.UniqueViolation:
+        conn.rollback()
+        cur.close()
+        conn.close()
+        raise HTTPException(status_code=400, detail="Ese nombre de usuario ya existe")
+    cur.close()
+    conn.close()
+    return {"mensaje": "Usuario registrado", "id": nuevo_id}
+
+{
+  "username": "diego",
+  "password": "clave123"
+}
+
+@app.post("/login", response_model=Token)
+def login(form_data: OAuth2PasswordRequestForm = Depends()):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT id, username, password_hash FROM usuarios WHERE username = %s",
+        (form_data.username,)
+    )
+    usuario = cur.fetchone()
+    cur.close()
+    conn.close()
+
+    if not usuario or not verificar_password(form_data.password, usuario["password_hash"]):
+        raise HTTPException(status_code=401, detail="Usuario o contraseña incorrectos")
+
+    token = crear_token({"sub": usuario["username"], "id": usuario["id"]})
+    return {"access_token": token, "token_type": "bearer"}

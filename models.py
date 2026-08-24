@@ -9,3 +9,11 @@ class hurto(BaseModel):
     denunciante: str
     direccion: str
     fecha_hurto: date
+
+class UsuarioRegistro(BaseModel):
+    username: str
+    password: str
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str
